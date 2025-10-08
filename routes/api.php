@@ -1,8 +1,11 @@
 <?php
 
-use App\Http\Controllers\PenerimaController;
-use App\Http\Controllers\SuratController;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\AuthController;
+use App\Http\Controllers\TemplateController;
+use App\Http\Controllers\PenerimaController;
+use App\Http\Controllers\InputManualController;
+use App\Http\Controllers\SuratController;
 
 /*
 |--------------------------------------------------------------------------
@@ -10,21 +13,29 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 */
 
-// 🔹 Custom route untuk import/export/preview
-Route::post('/penerima/import', [PenerimaController::class, 'import'])->name('penerima.import');
-Route::get('/penerima/export-excel', [PenerimaController::class, 'export']);
-Route::get('/penerima/export-pdf', [PenerimaController::class, 'exportPdf']);   // Download PDF
-Route::get('/penerima/preview-pdf', [PenerimaController::class, 'previewPdf']); // Preview di browser
+// Endpoint untuk otentikasi (tidak memerlukan login)
+Route::post('/login', [AuthController::class, 'login']);
 
-// 🔹 Resource route (index, store, show, update, destroy)
+// --- Template Surat ---
+// Kita hanya akan menggunakan apiResource untuk konsistensi.
+// Rute 'POST /templates' akan menangani upload/store.
+Route::apiResource('templates', TemplateController::class);
+
+// --- Penerima (dari Excel) ---
+Route::post('/penerima/import', [PenerimaController::class, 'importExcel'])->name('penerima.import');
 Route::apiResource('penerima', PenerimaController::class);
 
-// 🔹 Surat
-Route::apiResource('surat', SuratController::class);
-Route::get('/surat/{id}/word', [SuratController::class, 'generateWord']);
-Route::get('/surat/{id}/pdf', [SuratController::class, 'generatePdf']);
+// --- Input Manual ---
+Route::apiResource('manual', InputManualController::class);
 
-// 🔹 Testing view PDF langsung
-Route::get('/test-pdf', function () {
-    return view('penerima.pdf', ['penerima' => \App\Models\Penerima::all()]);
-});
+// --- Surat ---
+Route::get('/surat', [SuratController::class, 'index']);
+Route::post('/surat/generate', [SuratController::class, 'generate']);
+Route::get('/surat/download/{surat}', [SuratController::class, 'download']);
+Route::post('/surat/download-batch', [SuratController::class, 'downloadBatchAsZip']);
+// == ROUTE BARU YANG LEBIH CANGGIH ==
+Route::get('/surat/download/{surat}/{format}', [SuratController::class, 'downloadAsFormat']);
+
+// --View Surat--
+Route::get('/surat/preview/{surat}', [SuratController::class, 'preview']);
+Route::get('/surat', [SuratController::class, 'index']);

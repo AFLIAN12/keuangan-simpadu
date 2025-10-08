@@ -9,22 +9,23 @@ return new class extends Migration
     /**
      * Run the migrations.
      */
-    public function up()
+    public function up(): void
     {
-        Schema::create('template_surat', function (Blueprint $table) {
+        Schema::create('users', function (Blueprint $table) {
             $table->id();
-            $table->string('nama_template', 100);
-            $table->string('file_path', 255); // path file docx
+            $table->string('name');
+            $table->string('password');
+            // $table->timestamp('email_verified_at')->nullable(); // Opsional
+            // $table->rememberToken(); // Opsional
             $table->timestamps();
         });
     }
-
 
     /**
      * Reverse the migrations.
      */
     public function down(): void
     {
-        Schema::dropIfExists('template_surat');
+        Schema::dropIfExists('users');
     }
 };

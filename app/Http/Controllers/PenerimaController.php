@@ -2,153 +2,91 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
-use Rap2hpoutre\FastExcel\FastExcel;
+use Illuminate\Routing\Controller;
 use App\Models\Penerima;
-use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Http\Request;
+use Illuminate\Support\Str; // <-- TAMBAHKAN INI
+use Rap2hpoutre\FastExcel\FastExcel;
 
 class PenerimaController extends Controller
 {
-    /**
-     * Import data penerima dari file Excel/CSV
-     */
-    public function import(Request $request)
-    {
-        $request->validate([
-            'file' => 'required|mimes:xlsx,xls,csv'
-        ]);
-
-        (new FastExcel)->import($request->file('file'), function ($line) {
-            // Normalisasi key (supaya header Excel bebas format)
-            $normalized = [];
-            foreach ($line as $key => $value) {
-                $key = strtolower(trim($key));
-                $key = str_replace(' ', '_', $key);
-                $normalized[$key] = $value;
-            }
-
-            return Penerima::create([
-                'nama'    => $normalized['nama'] ?? null,
-                'alamat'  => $normalized['alamat'] ?? null,
-                'telepon' => $normalized['telepon'] ?? null,
-            ]);
-        });
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Data berhasil diimport'
-        ], 201);
-
-    }
-    /**
-     * Export semua data penerima ke file Excel
-     */
-    public function export()
-    {
-        $fileName = 'penerima_' . now()->format('Ymd_His') . '.xlsx';
-
-        return (new \Rap2hpoutre\FastExcel\FastExcel(Penerima::all()))
-            ->download($fileName);
-    }
-    public function exportPdf()
-    {
-        $penerima = Penerima::all();
-
-        $pdf = Pdf::loadView('penerima.pdf', compact('penerima'))
-            ->setPaper('a4', 'portrait'); // bisa juga landscape
-
-        $fileName = 'penerima_' . now()->format('Ymd_His') . '.pdf';
-
-        return $pdf->download($fileName);
-    }
-
-    public function previewPdf()
-    {
-        $penerima = Penerima::all();
-
-        $pdf = Pdf::loadView('penerima.pdf', compact('penerima'))
-            ->setPaper('a4', 'portrait');
-
-        return $pdf->stream('penerima_preview.pdf'); // tampilkan di browser
-    }
-
-    /**
-     * Ambil semua data penerima
-     */
+    // ... (method index tetap sama) ...
     public function index()
     {
-        return response()->json([
-            'success' => true,
-            'data' => Penerima::all()
+        $penerima = Penerima::with('metadata')->latest()->paginate(15);
+        return response()->json($penerima);
+    }
+    
+    public function importExcel(Request $request)
+    {
+        $request->validate([
+            'file' => 'required|file|mimes:xlsx,xls|max:10240'
         ]);
+
+        try {
+            (new FastExcel)->import($request->file('file'), function ($line) {
+                // Konversi semua nama kolom (keys) menjadi huruf kecil
+                $normalizedLine = array_change_key_case($line, CASE_LOWER);
+
+                $standardColumns = ['nama', 'alamat', 'telepon', 'email', 'jabatan', 'no_surat'];
+                $penerimaData = collect($normalizedLine)->only($standardColumns)->toArray();
+                
+                if (isset($penerimaData['nama']) && !empty($penerimaData['nama'])) {
+                    $penerima = Penerima::create($penerimaData);
+                    $metadata = collect($normalizedLine)->except($standardColumns);
+
+                    foreach ($metadata as $key => $value) {
+                        if ($key && $value !== null) {
+                            // ================== PERUBAHAN DI SINI ==================
+                            // Ubah key menjadi snake_case (misal: "masuk kerja" -> "masuk_kerja")
+                            $cleanKey = Str::snake($key);
+                            // =======================================================
+                            
+                            $penerima->metadata()->create([
+                                'key_name' => $cleanKey,
+                                'value' => $value,
+                            ]);
+                        }
+                    }
+                }
+            });
+
+            return response()->json(['message' => 'Data penerima berhasil diimpor!'], 201);
+
+        } catch (\Exception $e) {
+            return response()->json(['message' => 'Terjadi kesalahan saat memproses file.', 'error' => $e->getMessage()], 500);
+        }
     }
 
-    /**
-     * Tambah data penerima manual
-     */
-    public function store(Request $request)
+    // ... (method show, update, destroy tetap sama) ...
+    public function show(Penerima $penerima)
+    {
+        return $penerima->load('metadata');
+    }
+
+    public function update(Request $request, Penerima $penerima)
     {
         $validated = $request->validate([
-            'nama'    => 'required|string|max:255',
-            'alamat'  => 'nullable|string',
-            'telepon' => 'nullable|string|max:20'
-        ]);
-
-        $penerima = Penerima::create($validated);
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Penerima berhasil ditambahkan',
-            'data'    => $penerima
-        ], 201);
-    }
-
-    /**
-     * Detail penerima berdasarkan ID
-     */
-    public function show(string $id)
-    {
-        $penerima = Penerima::findOrFail($id);
-
-        return response()->json([
-            'success' => true,
-            'data' => $penerima
-        ]);
-    }
-
-    /**
-     * Update data penerima
-     */
-    public function update(Request $request, string $id)
-    {
-        $penerima = Penerima::findOrFail($id);
-
-        $validated = $request->validate([
-            'nama'    => 'required|string|max:255',
-            'alamat'  => 'nullable|string',
-            'telepon' => 'nullable|string|max:20'
+            'nama' => 'sometimes|required|string|max:255',
+            'alamat' => 'nullable|string',
+            'telepon' => 'nullable|string|max:50',
+            'email' => 'nullable|email|max:150',
+            'jabatan' => 'nullable|string|max:150',
+            'no_surat' => 'nullable|string|max:100',
         ]);
 
         $penerima->update($validated);
 
         return response()->json([
-            'success' => true,
-            'message' => 'Penerima berhasil diperbarui',
-            'data'    => $penerima
+            'message' => 'Data penerima berhasil diperbarui.', 
+            'data' => $penerima->load('metadata')
         ]);
     }
 
-    /**
-     * Hapus data penerima
-     */
-    public function destroy(string $id)
+    public function destroy(Penerima $penerima)
     {
-        $penerima = Penerima::findOrFail($id);
         $penerima->delete();
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Penerima berhasil dihapus'
-        ]);
+        return response()->json(['message' => 'Data penerima berhasil dihapus.']);
     }
 }
+

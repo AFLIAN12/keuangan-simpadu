@@ -9,23 +9,23 @@ return new class extends Migration
     /**
      * Run the migrations.
      */
-    public function up()
+    public function up(): void
     {
-        Schema::create('penerima', function (Blueprint $table) {
+        Schema::create('template_surat', function (Blueprint $table) {
             $table->id();
-            $table->string('nama', 150);
-            $table->text('alamat')->nullable();
-            $table->string('jabatan', 100)->nullable();
+            $table->string('nama_template');
+            $table->string('file_path');
+            $table->enum('tipe', ['word', 'pdf'])->default('word');
+            $table->text('keterangan')->nullable();
             $table->timestamps();
         });
     }
-
 
     /**
      * Reverse the migrations.
      */
     public function down(): void
     {
-        Schema::dropIfExists('penerima');
+        Schema::dropIfExists('template_surat');
     }
 };
