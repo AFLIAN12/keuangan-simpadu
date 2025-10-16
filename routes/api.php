@@ -7,12 +7,6 @@ use App\Http\Controllers\PenerimaController;
 use App\Http\Controllers\InputManualController;
 use App\Http\Controllers\SuratController;
 
-/*
-|--------------------------------------------------------------------------
-| API Routes
-|--------------------------------------------------------------------------
-*/
-
 // Endpoint untuk otentikasi (tidak memerlukan login)
 Route::post('/login', [AuthController::class, 'login']);
 
@@ -23,7 +17,9 @@ Route::apiResource('templates', TemplateController::class);
 
 // --- Penerima (dari Excel) ---
 Route::post('/penerima/import', [PenerimaController::class, 'importExcel'])->name('penerima.import');
+Route::post('/penerima/destroy-batch', [PenerimaController::class, 'destroyBatch']);
 Route::apiResource('penerima', PenerimaController::class);
+
 
 // --- Input Manual ---
 Route::apiResource('manual', InputManualController::class);
@@ -35,7 +31,7 @@ Route::get('/surat/download/{surat}', [SuratController::class, 'download']);
 Route::post('/surat/download-batch', [SuratController::class, 'downloadBatchAsZip']);
 // == ROUTE BARU YANG LEBIH CANGGIH ==
 Route::get('/surat/download/{surat}/{format}', [SuratController::class, 'downloadAsFormat']);
-
+Route::post('/surat/destroy-batch', [SuratController::class, 'destroyBatch']);
 // --View Surat--
 Route::get('/surat/preview/{surat}', [SuratController::class, 'preview']);
 Route::get('/surat', [SuratController::class, 'index']);

@@ -7,18 +7,28 @@ use App\Models\Penerima;
 use App\Models\Surat;
 use App\Models\TemplateSurat;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use PhpOffice\PhpWord\TemplateProcessor;
+use ZipArchive;
+use PhpOffice\PhpWord\IOFactory;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
-use Illuminate\Support\Facades\Storage; // <-- PERBAIKAN: Menambahkan impor yang hilang
-use Illuminate\Support\Str;              // <-- PERBAIKAN: Menambahkan impor yang hilang
-use PhpOffice\PhpWord\TemplateProcessor; // <-- PERBAIKAN: Menambahkan impor yang hilang
-use ZipArchive;                          // <-- PERBAIKAN: Menambahkan impor yang hilang
-use PhpOffice\PhpWord\IOFactory;         // <-- PERBAIKAN: Menambahkan impor yang hilang
-use Barryvdh\DomPDF\Facade\Pdf;          // <-- PERBAIKAN: Menambahkan impor yang hilang
 
 class SuratController extends Controller
 {
-    // ... (method lainnya tetap sama) ...
-
+    /**
+     * Menampilkan semua data surat (tidak dipaginasi).
+     */
+    public function index()
+    {
+        $surat = Surat::with(['penerima:id,nama', 'templateSurat:id,nama_template'])->latest()->get();
+        return response()->json($surat);
+    }
+    
+    /**
+     * Membuat file surat baru berdasarkan template dan data penerima.
+     */
     public function generate(Request $request)
     {
         $validated = $request->validate([
@@ -27,14 +37,18 @@ class SuratController extends Controller
             'penerima_ids.*' => 'exists:penerima,id',
             'judul' => 'nullable|string|max:255',
             'format' => 'nullable|string|in:docx,pdf',
-            'no_surat_start' => 'nullable|integer' // <-- Perubahan: hanya menerima angka awal
+            'no_surat_start' => 'nullable|integer'
         ]);
 
         $template = TemplateSurat::findOrFail($validated['template_id']);
+        
         $templatePath = storage_path('app/public/' . $template->file_path);
         
         if (!file_exists($templatePath)) {
-            return response()->json(['message' => 'File template tidak ditemukan.'], 404);
+            return response()->json([
+                'message' => 'File template tidak ditemukan di server.',
+                'path_checked' => $template->file_path
+            ], 404);
         }
 
         $penerimas = Penerima::with('metadata')->find($validated['penerima_ids']);
@@ -43,27 +57,22 @@ class SuratController extends Controller
         $outputPath = 'public/generated_surat';
         Storage::makeDirectory($outputPath);
 
-        // ================== LOGIKA BARU YANG DISEDERHANAKAN ==================
         $nomorSuratCounter = $validated['no_surat_start'] ?? null;
-        // ======================================================================
 
         foreach ($penerimas as $penerima) {
             $templateProcessor = new TemplateProcessor($templatePath);
 
-            $nomorSuratUntukPenerima = $penerima->no_surat; // Default dari data penerima
+            $nomorSuratUntukPenerima = $penerima->no_surat;
 
-            // ================== LOGIKA BARU YANG DISEDERHANAKAN ==================
             if ($nomorSuratCounter !== null) {
                 // Format angka agar selalu 3 digit (misal: 007, 008, 012)
                 $nomorSuratUntukPenerima = str_pad($nomorSuratCounter, 3, '0', STR_PAD_LEFT);
-                $nomorSuratCounter++; // Naikkan counter untuk penerima berikutnya
+                $nomorSuratCounter++;
             }
-            // ======================================================================
 
             $templateProcessor->setValue('nama', $penerima->nama ?? '');
             $templateProcessor->setValue('alamat', $penerima->alamat ?? '');
             $templateProcessor->setValue('jabatan', $penerima->jabatan ?? '');
-            // Mengisi placeholder ${no_surat}
             $templateProcessor->setValue('no_surat', $nomorSuratUntukPenerima ?? '');
             $templateProcessor->setValue('tanggal', now()->translatedFormat('d F Y'));
 
@@ -74,12 +83,11 @@ class SuratController extends Controller
                         $valueToSet = Carbon::parse($valueToSet)->translatedFormat('d F Y');
                     }
                 } catch (\Exception $e) {
-                    // Biarkan nilai apa adanya
+                    // Biarkan nilai apa adanya jika bukan tanggal
                 }
                 $templateProcessor->setValue($meta->key_name, $valueToSet);
             }
             
-            // ... (sisa kode untuk menyimpan file tetap sama) ...
             $baseFileName = Str::slug($penerima->nama) . '_' . time();
             $docxFileName = $baseFileName . '.docx';
             $savedDocxPath = storage_path('app/' . $outputPath . '/' . $docxFileName);
@@ -97,8 +105,8 @@ class SuratController extends Controller
                 $finalFilePath = $outputPath . '/' . $pdfFileName;
             }
 
-            // Simpan nomor surat LENGKAP ke database
-            $nomorSuratLengkap = $nomorSuratUntukPenerima . '/UND/IX/2025';
+            // Contoh format nomor surat lengkap, sesuaikan dengan template Anda
+            $nomorSuratLengkap = $nomorSuratUntukPenerima . '/UND/IX/2025'; 
 
             $surat = Surat::create([
                 'penerima_id' => $penerima->id,
@@ -117,12 +125,9 @@ class SuratController extends Controller
         ], 201);
     }
     
-    // ... (sisa method yang sudah ada) ...
-    public function index()
-    {
-        return Surat::with(['penerima:id,nama', 'templateSurat:id,nama_template'])->latest()->paginate(20);
-    }
-    
+    /**
+     * Menampilkan file surat langsung di browser.
+     */
     public function preview(Surat $surat)
     {
         $filePath = storage_path('app/' . $surat->file_generated);
@@ -136,7 +141,10 @@ class SuratController extends Controller
 
         return response()->file($filePath, $headers);
     }
-        
+
+    /**
+     * Mengunduh file surat dalam format aslinya.
+     */
     public function download(Surat $surat)
     {
         $filePath = storage_path('app/' . $surat->file_generated);
@@ -146,23 +154,22 @@ class SuratController extends Controller
         return response()->download($filePath);
     }
 
+    /**
+     * Mengunduh file surat dalam format yang diminta, melakukan konversi jika perlu.
+     */
     public function downloadAsFormat(Surat $surat, $format = 'docx')
     {
         if (!in_array($format, ['docx', 'pdf'])) {
             return response()->json(['message' => 'Format tidak didukung.'], 400);
         }
-
         $originalPath = storage_path('app/' . $surat->file_generated);
         $originalExtension = pathinfo($originalPath, PATHINFO_EXTENSION);
-
         if (!file_exists($originalPath)) {
             return response()->json(['message' => 'File asli tidak ditemukan.'], 404);
         }
-
         if ($originalExtension === $format) {
             return response()->download($originalPath);
         }
-
         if ($format === 'pdf' && $originalExtension === 'docx') {
             try {
                 $tempDir = storage_path('app/public/temp');
@@ -170,26 +177,22 @@ class SuratController extends Controller
                     mkdir($tempDir, 0775, true);
                 }
                 $tempPdfPath = $tempDir . '/' . Str::uuid() . '.pdf';
-                
                 $phpWord = IOFactory::load($originalPath);
                 $htmlWriter = IOFactory::createWriter($phpWord, 'HTML');
                 $htmlContent = $htmlWriter->getContent();
                 Pdf::loadHTML($htmlContent)->save($tempPdfPath);
-
                 $downloadName = pathinfo($surat->file_generated, PATHINFO_FILENAME) . '.pdf';
-
                 return response()->download($tempPdfPath, $downloadName)->deleteFileAfterSend(true);
-
             } catch (\Exception $e) {
                 return response()->json(['message' => 'Gagal mengonversi file ke PDF.', 'error' => $e->getMessage()], 500);
             }
         }
-
-        return response()->json([
-            'message' => 'Konversi dari ' . strtoupper($originalExtension) . ' ke ' . strtoupper($format) . ' tidak didukung.'
-        ], 400);
+        return response()->json(['message' => 'Konversi dari ' . strtoupper($originalExtension) . ' ke ' . strtoupper($format) . ' tidak didukung.'], 400);
     }
     
+    /**
+     * Mengunduh beberapa surat sekaligus dalam format ZIP.
+     */
     public function downloadBatchAsZip(Request $request)
     {
         $validated = $request->validate([
@@ -217,11 +220,33 @@ class SuratController extends Controller
             if (file_exists($zipPath)) {
                 unlink($zipPath);
             }
-            return response()->json([
-                'message' => 'Tidak ada file yang valid untuk diunduh.'
-            ], 404);
+            return response()->json(['message' => 'Tidak ada file yang valid untuk diunduh.'], 404);
         }
         return response()->download($zipPath)->deleteFileAfterSend(true);
+    }
+    
+    /**
+     * Menghapus beberapa data surat sekaligus.
+     */
+    public function destroyBatch(Request $request)
+    {
+        $validated = $request->validate([
+            'ids' => 'required|array|min:1',
+            'ids.*' => 'exists:surat,id',
+        ]);
+
+        $surats = Surat::find($validated['ids']);
+
+        foreach ($surats as $surat) {
+            // Hapus file fisik dari storage sebelum menghapus record database
+            $filePath = str_replace('public/', '', $surat->file_generated);
+            if (Storage::disk('public')->exists($filePath)) {
+                Storage::disk('public')->delete($filePath);
+            }
+            $surat->delete();
+        }
+
+        return response()->json(['message' => count($validated['ids']) . ' surat berhasil dihapus.']);
     }
 }
 
